@@ -1,0 +1,43 @@
+@startuml
+'https://plantuml.com/sequence-diagram
+
+autonumber
+
+== Чтение списка заказов ==
+
+actor Operator as operator
+participant MES as mes
+participant MES_API as mes_api
+database Redis as cache
+database MES_DB as mes_db
+
+operator -> mes++: Запросить список заказов
+mes -> mes_api++: GET /orders?status=NEW
+alt в кеше нет данных
+    mes_api -> cache: GET order_list:NEW
+    cache --> mes_api: Данные отсутствуют
+    mes_api -> mes_db++: SELECT * from orders where status = NEW
+    mes_db -->> mes_api--: Cписок заказов
+    mes_api -> cache++: SADD order_list:new {order_ids}
+    cache -->> mes_api--: status 200 Ok
+    mes_api -> cache++: SET order:{id} {order}
+    cache -->> mes_api--: status 200 Ok
+else в кеше есть данные
+    mes_api -> cache++: MGET order_ids
+    cache -->> mes_api--: Список заказов
+end
+mes_api -->> mes--: Cписок заказов
+mes -->> operator--: Cписок заказов
+
+group Инвалидация
+    operator -> mes++: Изменить статус заказа
+    mes -> mes_api++: PATCH /order/:id {status}
+    mes_api -> mes_db++: UPDATE orders SET status={status} WHERE id={id}
+    mes_db -->> mes_api--: Success
+    mes_api -> cache++: Инвалидировать кеши order_list:{prev_status}, \norder_list:{status}, order:{id}
+    cache -->> mes_api--: status 200 Ok
+    mes_api -->> mes--: status 200 Ok
+    mes -->> operator: Статус успешно обновлен
+end
+
+@enduml
